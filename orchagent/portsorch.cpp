@@ -5853,6 +5853,7 @@ void PortsOrch::doPortTask(Consumer &consumer)
 void PortsOrch::doVlanTask(Consumer &consumer)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     auto it = consumer.m_toSync.begin();
     while (it != consumer.m_toSync.end())
@@ -5978,6 +5979,7 @@ void PortsOrch::doVlanTask(Consumer &consumer)
 void PortsOrch::doVlanMemberTask(Consumer &consumer)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     auto it = consumer.m_toSync.begin();
     while (it != consumer.m_toSync.end())
@@ -7547,6 +7549,7 @@ bool PortsOrch::setBridgePortLearnMode(Port &port, sai_bridge_port_fdb_learning_
 bool PortsOrch::addVlan(string vlan_alias)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     sai_object_id_t vlan_oid;
 
@@ -7587,6 +7590,7 @@ bool PortsOrch::addVlan(string vlan_alias)
 bool PortsOrch::removeVlan(Port vlan)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     /* If there are still fdb entries associated with the VLAN,
        return false for retry */
@@ -7677,6 +7681,7 @@ bool PortsOrch::getVlanByVlanId(sai_vlan_id_t vlan_id, Port &vlan)
 bool PortsOrch::addVlanMember(Port &vlan, Port &port, string &tagging_mode, string end_point_ip)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     if (!end_point_ip.empty())
     {
@@ -8042,6 +8047,7 @@ bool PortsOrch::removeVlanEndPointIp(Port &vlan, Port &port, string end_point_ip
 bool PortsOrch::removeVlanMember(Port &vlan, Port &port, string end_point_ip)
 {
     SWSS_LOG_ENTER();
+    SWSS_LOG_NOTICE("ENTER %s:%d", __func__, __LINE__);
 
     if (!end_point_ip.empty())
     {
