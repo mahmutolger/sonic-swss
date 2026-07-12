@@ -434,6 +434,9 @@ void VlanMgr::doVlanTask(Consumer &consumer)
             FieldValueTuple hostif_name_fvt("host_ifname", hostif_name);
             fvVector.push_back(hostif_name_fvt);
 
+            SWSS_LOG_NOTICE("MAHMUT vlanmgrd::doVlanTask SET  Vlan%d admin=%s mac=%s",
+                            vlan_id, admin_status.c_str(), mac.c_str());
+
             m_appVlanTableProducer.set(key, fvVector);
             m_vlans.insert(key);
 
@@ -457,6 +460,8 @@ void VlanMgr::doVlanTask(Consumer &consumer)
         {
             if (m_vlans.find(key) != m_vlans.end())
             {
+                SWSS_LOG_NOTICE("MAHMUT vlanmgrd::doVlanTask DEL  Vlan%d", vlan_id);
+
                 removeHostVlan(vlan_id);
                 m_vlans.erase(key);
                 m_appVlanTableProducer.del(key);
@@ -666,6 +671,9 @@ void VlanMgr::doVlanMemberTask(Consumer &consumer)
 
             if (addHostVlanMember(vlan_id, port_alias, tagging_mode))
             {
+                SWSS_LOG_NOTICE("MAHMUT vlanmgrd::doVlanMemberTask SET  Vlan%d port=%s mode=%s",
+                                vlan_id, port_alias.c_str(), tagging_mode.c_str());
+
                 key = VLAN_PREFIX + to_string(vlan_id);
                 key += DEFAULT_KEY_SEPARATOR;
                 key += port_alias;
@@ -690,6 +698,9 @@ void VlanMgr::doVlanMemberTask(Consumer &consumer)
         {
             if (isVlanMemberStateOk(kfvKey(t)))
             {
+                SWSS_LOG_NOTICE("MAHMUT vlanmgrd::doVlanMemberTask DEL  Vlan%d port=%s",
+                                vlan_id, port_alias.c_str());
+
                 removeHostVlanMember(vlan_id, port_alias);
                 key = VLAN_PREFIX + to_string(vlan_id);
                 key += DEFAULT_KEY_SEPARATOR;
