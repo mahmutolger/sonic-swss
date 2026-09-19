@@ -90,7 +90,7 @@ int main(int argc, char **argv)
 
         handlePortConfigFromConfigDB(p, cfgDb, warm);
 
-        LinkSync sync(&appl_db, &state_db);
+        LinkSync sync(&cfgDb, &appl_db, &state_db);
         NetDispatcher::getInstance().registerMessageHandler(RTM_NEWLINK, &sync);
         NetDispatcher::getInstance().registerMessageHandler(RTM_DELLINK, &sync);
 
@@ -119,6 +119,7 @@ int main(int argc, char **argv)
 
             if (temps == static_cast<Selectable*>(&netlink))
             {
+#ifndef SWITCHDEV_FLAG
                 /* on netlink message, check if PortInitDone should be sent out */
                 if (!g_init && g_portSet.empty())
                 {
@@ -136,6 +137,11 @@ int main(int argc, char **argv)
 
                     g_init = true;
                 }
+#else
+                // No SAI initialization handshake in switchdev. Readiness is
+                // per observed netdev in STATE_DB, not an all-configured-port
+                // barrier (a VM may expose fewer ports than CONFIG_DB lists).
+#endif
             }
             else
             {

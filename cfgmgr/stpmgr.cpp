@@ -1260,6 +1260,14 @@ int StpMgr::sendMsgStpd(STP_MSG_TYPE msgType, uint32_t msgLen, void *data)
 
 bool StpMgr::isPortInitDone(DBConnector *app_db)
 {
+#ifdef SWITCHDEV_FLAG
+    /* orchagent (the producer of APP_DB PORT_TABLE:PortInitDone) is disabled in
+     * switchdev mode; kernel ports come from portsyncd. Do not wait on a key that
+     * can never appear and do not forge it. */
+    (void)app_db;
+    SWSS_LOG_NOTICE("SWITCHDEV: skipping APP_DB PortInitDone wait");
+    return true;
+#else
     bool portInit = 0;
     long cnt = 0;
 
@@ -1275,6 +1283,7 @@ bool StpMgr::isPortInitDone(DBConnector *app_db)
     }
     SWSS_LOG_NOTICE("PORT_INIT_DONE : %d %ld", portInit, cnt);
     return portInit;
+#endif
 }
 
 bool StpMgr::isVlanStateOk(const string &alias)
@@ -1384,6 +1393,13 @@ int8_t StpMgr::getVlanMemMode(const string &key)
 
 uint16_t StpMgr::getStpMaxInstances(void)
 {
+#ifdef SWITCHDEV_FLAG
+    /* StpOrch (writer of STATE_DB STP_TABLE|GLOBAL.max_stp_inst) is disabled in
+     * switchdev mode; skip the 60s poll and use the default directly. */
+    max_stp_instances = STP_DEFAULT_MAX_INSTANCES;
+    SWSS_LOG_NOTICE("SWITCHDEV: default max stp instances %d", max_stp_instances);
+    return max_stp_instances;
+#else
     vector<FieldValueTuple> vmEntry;
     uint16_t max_delay = 60;
     string key;
@@ -1415,6 +1431,7 @@ uint16_t StpMgr::getStpMaxInstances(void)
     }
 
     return max_stp_instances;
+#endif
 }
 
 std::vector<std::string> StpMgr::getVlanAliasesForInstance(uint16_t instance) {

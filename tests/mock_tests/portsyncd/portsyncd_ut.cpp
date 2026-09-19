@@ -67,6 +67,10 @@ namespace portsyncd_ut
         virtual void SetUp() override
         {   
             testing_db::reset();
+            mockCallArgs.clear();
+            g_portSet.clear();
+            g_init = false;
+            g_switchType.clear();
             m_config_db = std::make_shared<swss::DBConnector>("CONFIG_DB", 0);
             m_app_db = std::make_shared<swss::DBConnector>("APPL_DB", 0);
             m_state_db = std::make_shared<swss::DBConnector>("STATE_DB", 0);
@@ -187,18 +191,21 @@ namespace portsyncd_ut
 
 namespace portsyncd_ut
 {
+#ifndef SWITCHDEV_FLAG
     TEST_F(PortSyncdTest, test_cacheOldIfaces)
     {  
         if_ni_mock = populateNetDevAdvanced();
-        swss::LinkSync sync(m_app_db.get(), m_state_db.get());
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
         ASSERT_EQ(mockCallArgs.back(), "ip link set \"Ethernet0\" down");
         ASSERT_NE(sync.m_ifindexOldNameMap.find(142), sync.m_ifindexOldNameMap.end());
         ASSERT_EQ(sync.m_ifindexOldNameMap[142], "Ethernet0");
     }
 
+#endif
+
     TEST_F(PortSyncdTest, test_onMsgNewLink)
     {
-        swss::LinkSync sync(m_app_db.get(), m_state_db.get());
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
         /* Write config to Config DB */
         populateCfgDb(m_portCfgTable.get());
         swss::DBConnector cfg_db_conn("CONFIG_DB", 0);
@@ -239,7 +246,7 @@ namespace portsyncd_ut
 
     TEST_F(PortSyncdTest, test_onMsgDelLink){
 
-        swss::LinkSync sync(m_app_db.get(), m_state_db.get());
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
 
         /* Write config to Config DB */
         populateCfgDb(m_portCfgTable.get());
@@ -283,9 +290,10 @@ namespace portsyncd_ut
         ASSERT_EQ(sync.m_statePortTable.get("Ethernet0", ovalues), false);
     }
 
+#ifndef SWITCHDEV_FLAG
     TEST_F(PortSyncdTest, test_onMsgIgnoreOldNetDev){
         if_ni_mock = populateNetDevAdvanced();
-        swss::LinkSync sync(m_app_db.get(), m_state_db.get());
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
         ASSERT_EQ(mockCallArgs.back(), "ip link set \"Ethernet0\" down");
         ASSERT_NE(sync.m_ifindexOldNameMap.find(142), sync.m_ifindexOldNameMap.end());
         ASSERT_EQ(sync.m_ifindexOldNameMap[142], "Ethernet0");
@@ -305,4 +313,93 @@ namespace portsyncd_ut
         std::vector<swss::FieldValueTuple> ovalues;
         ASSERT_EQ(sync.m_statePortTable.get("Ethernet0", ovalues), false);
     }
+#endif
+
+    TEST_F(PortSyncdTest, test_configOnlyPortReadiness)
+    {
+        populateCfgDb(m_portCfgTable.get());
+        g_portSet = {"Ethernet0", "Ethernet4"};
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
+        auto *msg = draft_nlmsg("Ethernet0", {IFF_UP, IFF_RUNNING}, "",
+                               "1c:34:da:1c:9f:00", 142, 9100);
+        sync.onMsg(RTM_NEWLINK, msg);
+        free_nlobj(msg);
+        std::vector<swss::FieldValueTuple> values;
+        EXPECT_FALSE(m_portAppTable->get("Ethernet0", values));
+#ifdef SWITCHDEV_FLAG
+        std::string value;
+        ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "state", value));
+        EXPECT_EQ(value, "ok");
+        ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "netdev_oper_status", value));
+        EXPECT_EQ(value, "up");
+        ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "admin_status", value));
+        EXPECT_EQ(value, "up");
+        ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "mtu", value));
+        EXPECT_EQ(value, "9100");
+        EXPECT_EQ(g_portSet.count("Ethernet0"), 0u);
+#else
+        EXPECT_FALSE(sync.m_statePortTable.get("Ethernet0", values));
+        EXPECT_EQ(g_portSet.count("Ethernet0"), 1u);
+#endif
+        // A configured but absent netdev must not be reported ready.
+        EXPECT_FALSE(sync.m_statePortTable.get("Ethernet4", values));
+        EXPECT_EQ(g_portSet.count("Ethernet4"), 1u);
+    }
+
+    TEST_F(PortSyncdTest, test_unknownPortRejected)
+    {
+        populateCfgDb(m_portCfgTable.get());
+        swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
+        auto *msg = draft_nlmsg("Ethernet999", {IFF_UP, IFF_RUNNING}, "",
+                               "1c:34:da:1c:9f:00", 143, 1500);
+        sync.onMsg(RTM_NEWLINK, msg);
+        free_nlobj(msg);
+        std::vector<swss::FieldValueTuple> values;
+        EXPECT_FALSE(sync.m_statePortTable.get("Ethernet999", values));
+    }
+
+#ifdef SWITCHDEV_FLAG
+    TEST_F(PortSyncdTest, test_persistentInterfaceRestartAndLinkLifecycle)
+    {
+        populateCfgDb(m_portCfgTable.get());
+        if_ni_mock = populateNetDevAdvanced();
+        // Exercise two cold starts with the same preexisting kernel interface.
+        for (int restart = 0; restart < 2; ++restart)
+        {
+            g_portSet = {"Ethernet0", "Ethernet4"};
+            swss::LinkSync sync(m_config_db.get(), m_app_db.get(), m_state_db.get());
+            EXPECT_TRUE(mockCallArgs.empty());
+            EXPECT_TRUE(sync.m_ifindexOldNameMap.empty());
+            EXPECT_EQ(g_portSet.count("Ethernet0"), 1u);
+
+            auto *msg = draft_nlmsg("Ethernet0", {IFF_UP, IFF_RUNNING}, "",
+                                   "1c:34:da:1c:9f:00", 142, 9100);
+            sync.onMsg(RTM_NEWLINK, msg);
+            free_nlobj(msg);
+            std::string value;
+            ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "netdev_oper_status", value));
+            EXPECT_EQ(value, "up");
+
+            msg = draft_nlmsg("Ethernet0", {IFF_UP}, "",
+                              "1c:34:da:1c:9f:00", 142, 1500);
+            sync.onMsg(RTM_NEWLINK, msg);
+            ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "netdev_oper_status", value));
+            EXPECT_EQ(value, "down");
+            ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "admin_status", value));
+            EXPECT_EQ(value, "up");
+            ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "mtu", value));
+            EXPECT_EQ(value, "1500");
+            ASSERT_TRUE(sync.m_statePortTable.hget("Ethernet0", "state", value));
+            EXPECT_EQ(value, "ok");
+
+            sync.onMsg(RTM_DELLINK, msg);
+            free_nlobj(msg);
+            std::vector<swss::FieldValueTuple> values;
+            EXPECT_FALSE(sync.m_statePortTable.get("Ethernet0", values));
+            EXPECT_FALSE(sync.m_statePortTable.get("Ethernet4", values));
+            EXPECT_TRUE(mockCallArgs.empty());
+        }
+    }
+#endif
+
 }

@@ -34,11 +34,15 @@ extern set<string> g_portSet;
 extern bool g_init;
 extern string g_switchType;
 
-LinkSync::LinkSync(DBConnector *appl_db, DBConnector *state_db) :
+LinkSync::LinkSync(DBConnector *cfg_db, DBConnector *appl_db, DBConnector *state_db) :
     m_portTableProducer(appl_db, APP_PORT_TABLE_NAME),
+    m_cfgPortTable(cfg_db, CFG_PORT_TABLE_NAME),
     m_portTable(appl_db, APP_PORT_TABLE_NAME),
     m_statePortTable(state_db, STATE_PORT_TABLE_NAME)
 {
+#ifndef SWITCHDEV_FLAG
+    // SAI replaces old host interfaces on cold startup. Switchdev uses persistent
+    // kernel interfaces: never shut them down or ignore their netlink events.
     std::shared_ptr<struct if_nameindex> if_ni(if_nameindex(), if_freenameindex);
     struct if_nameindex *idx_p;
 
@@ -106,6 +110,7 @@ LinkSync::LinkSync(DBConnector *appl_db, DBConnector *state_db) :
             }
         }
     }
+#endif
 }
 
 void LinkSync::onMsg(int nlmsg_type, struct nl_object *obj)
@@ -190,7 +195,17 @@ void LinkSync::onMsg(int nlmsg_type, struct nl_object *obj)
      * non-front panel interfaces such as eth0, lo which are not in the
      * PORT_TABLE are ignored. */
     vector<FieldValueTuple> temp;
-    if (m_portTable.get(key, temp))
+#ifdef SWITCHDEV_FLAG
+    /* Switchdev mode: APP_DB writes are disabled (orchagent is a no-op), so
+     * APP_DB PORT_TABLE stays empty and the standard APP_DB membership check
+     * below would always fail, leaving STATE_DB PORT_TABLE empty. Validate the
+     * port against CONFIG_DB instead (the source of truth that portsyncd reads
+     * in handlePortConfigFromConfigDB) and publish the observed kernel state. */
+    bool portFound = m_cfgPortTable.get(key, temp);
+#else
+    bool portFound = m_portTable.get(key, temp);
+#endif
+    if (portFound)
     {
         g_portSet.erase(key);
         FieldValueTuple tuple("state", "ok");
