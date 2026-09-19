@@ -18,13 +18,6 @@
 #include <stddef.h>
 #include <algorithm>
 
-// We remove PACKED definitions, only keep ALIGNED
-#if defined(__GNUC__)
-#define ALIGNED(x) __attribute__((aligned(x)))
-#else
-#define ALIGNED(x)
-#endif
-
 #define STPMGRD_SOCK_NAME "/var/run/stpmgrd.sock"
 
 #define TAGGED_MODE    1
@@ -73,6 +66,7 @@ typedef enum STP_MSG_TYPE {
     STP_STPCTL_MSG,
     STP_MST_GLOBAL_CONFIG,
     STP_MST_INST_CONFIG,
+    STP_MST_VLAN_PORT_LIST_CONFIG,
     STP_MST_INST_PORT_CONFIG,
     STP_MAX_MSG
 } STP_MSG_TYPE;
@@ -93,48 +87,39 @@ typedef enum STP_CTL_TYPE {
     STP_CTL_CLEAR_VLAN,
     STP_CTL_CLEAR_INTF,
     STP_CTL_CLEAR_VLAN_INTF,
+    STP_CTL_DUMP_MST,
+    STP_CTL_DUMP_MST_PORT,
     STP_CTL_MAX
 } STP_CTL_TYPE;
 
-// Remove PACKED, add ALIGNED(4)
 typedef struct STP_IPC_MSG {
     int          msg_type;
     unsigned int msg_len;
     L2_PROTO_MODE proto_mode;
     char         data[0];
-} ALIGNED(4) STP_IPC_MSG;
+} __attribute__((aligned(4))) STP_IPC_MSG;
 
 #define STP_SET_COMMAND 1
 #define STP_DEL_COMMAND 0
 
-// Add padding for alignment if needed (compare to stp_ipc.h)
 typedef struct STP_INIT_READY_MSG {
     uint8_t  opcode; // enable/disable
     uint16_t max_stp_instances;
-    // Example: potential extra padding if alignment warnings arise
-    // uint8_t  padding[1];
-} ALIGNED(4) STP_INIT_READY_MSG;
+} __attribute__((packed)) STP_INIT_READY_MSG;
 
-// Add padding for alignment if needed
 typedef struct STP_BRIDGE_CONFIG_MSG {
     uint8_t opcode;       // enable/disable
     uint8_t stp_mode;
     int     rootguard_timeout;
     uint8_t base_mac_addr[6];
-    // Potential padding for alignment:
-    // uint8_t padding[2];
-} ALIGNED(4) STP_BRIDGE_CONFIG_MSG;
+} __attribute__((packed)) STP_BRIDGE_CONFIG_MSG;
 
-// Must match the version in stp_ipc.h exactly
 typedef struct PORT_ATTR {
     char   intf_name[IFNAMSIZ]; // 16 bytes typically
     int8_t mode;
     uint8_t enabled;
-    // Add padding to align to 4 bytes
-    uint16_t padding;
-} ALIGNED(4) PORT_ATTR;
+} PORT_ATTR;
 
-// Must match the version in stp_ipc.h exactly
 typedef struct STP_VLAN_CONFIG_MSG {
     uint8_t   opcode;      // enable/disable
     uint8_t   newInstance;
@@ -146,7 +131,7 @@ typedef struct STP_VLAN_CONFIG_MSG {
     int       priority;
     int       count;
     PORT_ATTR port_list[0];
-} ALIGNED(4) STP_VLAN_CONFIG_MSG;
+} __attribute__((packed)) STP_VLAN_CONFIG_MSG;
 
 typedef struct STP_VLAN_PORT_CONFIG_MSG {
     uint8_t opcode;  // enable/disable
@@ -155,15 +140,14 @@ typedef struct STP_VLAN_PORT_CONFIG_MSG {
     int     inst_id;
     int     path_cost;
     int     priority;
-} ALIGNED(4) STP_VLAN_PORT_CONFIG_MSG;
+} __attribute__((packed)) STP_VLAN_PORT_CONFIG_MSG;
 
 typedef struct VLAN_ATTR {
+    int8_t mode;
+    uint8_t padding[3];
     int   inst_id;
     int   vlan_id;
-    int8_t mode;
-    // Add padding to align to 4 bytes
-    uint8_t padding[3];
-} ALIGNED(4) VLAN_ATTR;
+} VLAN_ATTR;
 
 typedef struct VLAN_LIST{
     uint16_t    vlan_id;
@@ -174,12 +158,11 @@ typedef struct STP_PORT_CONFIG_MSG {
     char        intf_name[IFNAMSIZ];
     uint8_t     enabled;
     uint8_t     root_guard;
-    uint8_t     loop_guard;
     uint8_t     bpdu_guard;
     uint8_t     bpdu_guard_do_disable;
     uint8_t     portfast;           // PVST only
     uint8_t     uplink_fast;        // PVST only
-    uint8_t     edge_port;          // MSTP only
+    uint8_t     edge;               // MSTP only
     LinkType    link_type;          // MSTP only
     int         path_cost;
     int         priority;
@@ -189,16 +172,15 @@ typedef struct STP_PORT_CONFIG_MSG {
 
 typedef struct STP_VLAN_MEM_CONFIG_MSG {
     uint8_t opcode;   // enable/disable
+    uint8_t enabled;
+    int8_t  mode;
+    uint8_t padding;
     int     vlan_id;
     int     inst_id;
     char    intf_name[IFNAMSIZ];
-    uint8_t enabled;
-    int8_t  mode;
-    // Add 1 byte padding
-    uint8_t padding;
     int     path_cost;
     int     priority;
-} ALIGNED(4) STP_VLAN_MEM_CONFIG_MSG;
+} STP_VLAN_MEM_CONFIG_MSG;
 
 typedef struct STP_MST_GLOBAL_CONFIG_MSG {
     uint8_t     opcode; // enable/disable
@@ -207,8 +189,8 @@ typedef struct STP_MST_GLOBAL_CONFIG_MSG {
     uint8_t     forward_delay;
     uint8_t     hello_time;
     uint8_t     max_age;
-    uint8_t     max_hops;
-}__attribute__ ((packed))STP_MST_GLOBAL_CONFIG_MSG;
+    uint8_t     max_hop;
+} __attribute__((packed)) STP_MST_GLOBAL_CONFIG_MSG;
 
 typedef struct STP_MST_INST_CONFIG_MSG {
     uint8_t         opcode;     // enable/disable
@@ -225,6 +207,18 @@ typedef struct STP_MST_INST_PORT_CONFIG_MSG {
     int         path_cost;      // Path cost
     int         priority;       // Port priority
 } __attribute__((packed)) STP_MST_INST_PORT_CONFIG_MSG;
+
+static_assert(offsetof(STP_IPC_MSG, data) == 12, "STP IPC envelope layout changed");
+static_assert(sizeof(STP_INIT_READY_MSG) == 3, "STP init wire layout changed");
+static_assert(sizeof(STP_BRIDGE_CONFIG_MSG) == 12, "STP bridge wire layout changed");
+static_assert(sizeof(PORT_ATTR) == 18, "STP port attribute wire layout changed");
+static_assert(sizeof(STP_VLAN_CONFIG_MSG) == 30, "STP VLAN wire layout changed");
+static_assert(sizeof(STP_VLAN_PORT_CONFIG_MSG) == 33, "STP VLAN-port wire layout changed");
+static_assert(offsetof(VLAN_ATTR, mode) == 0, "STP VLAN attribute order changed");
+static_assert(offsetof(VLAN_ATTR, inst_id) == 4, "STP VLAN instance offset changed");
+static_assert(offsetof(VLAN_ATTR, vlan_id) == 8, "STP VLAN ID offset changed");
+static_assert(sizeof(STP_PORT_CONFIG_MSG) == 40, "STP port wire layout changed");
+static_assert(sizeof(STP_VLAN_MEM_CONFIG_MSG) == 36, "STP VLAN-member wire layout changed");
 
 namespace swss {
 

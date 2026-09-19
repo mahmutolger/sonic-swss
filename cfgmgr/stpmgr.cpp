@@ -147,6 +147,7 @@ void StpMgr::doStpGlobalTask(Consumer &consumer)
         else if (op == DEL_COMMAND)
         {
             msg.opcode = STP_DEL_COMMAND;
+            msg.stp_mode = l2ProtoEnabled;
 
             // Free Up all instances
             FREE_ALL_INST_ID();
@@ -386,7 +387,7 @@ void StpMgr::doStpMstGlobalTask(Consumer &consumer)
                 }
                 else if (fvField(i) == "max_hops")
                 {
-                    msg.max_hops = static_cast<uint8_t>(stoi(fvValue(i)));
+                    msg.max_hop = static_cast<uint8_t>(stoi(fvValue(i)));
                 }
                 else
                 {
@@ -582,7 +583,7 @@ void StpMgr::processStpPortAttr(const string op,
             }
             else if (field == "loop_guard")
             {
-                msg->loop_guard = (value == "true") ? 1 : 0;
+                SWSS_LOG_WARN("loop_guard is not supported by the stpd IPC protocol");
             }
             else if (field == "bpdu_guard")
             {
@@ -610,11 +611,11 @@ void StpMgr::processStpPortAttr(const string op,
             }
             else if (field == "edge_port" && l2ProtoEnabled ==L2_MSTP)
             {
-                msg->edge_port = (value == "true") ? 1 : 0;
+                msg->edge = (value == "true") ? 1 : 0;
             }
             else if (field== "link_type" && l2ProtoEnabled == L2_MSTP)
             {
-                msg->link_type = static_cast<LinkType>(stoi(field.c_str()));
+                msg->link_type = static_cast<LinkType>(stoi(value));
             }
         }
     }
@@ -1238,6 +1239,12 @@ int StpMgr::sendMsgStpd(STP_MSG_TYPE msgType, uint32_t msgLen, void *data)
 
     tx_msg->msg_type = msgType;
     tx_msg->msg_len  = msgLen;
+    tx_msg->proto_mode = l2ProtoEnabled;
+    if (msgType == STP_BRIDGE_CONFIG && msgLen >= sizeof(STP_BRIDGE_CONFIG_MSG))
+    {
+        tx_msg->proto_mode = static_cast<L2_PROTO_MODE>(
+            static_cast<STP_BRIDGE_CONFIG_MSG *>(data)->stp_mode);
+    }
     memcpy(tx_msg->data, data, msgLen);
 
     bzero(&addr, sizeof(addr));
