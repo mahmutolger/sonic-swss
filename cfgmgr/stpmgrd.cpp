@@ -67,6 +67,32 @@ int main(int argc, char **argv)
 
         StpMgr stpmgr(&conf_db, &app_db, &state_db, tables);
 
+        /* SubscriberStateTable reports changes after subscription, but it does
+         * not replay records that were already present.  stpmgrd must rebuild
+         * the complete protocol model after a container or daemon restart;
+         * otherwise existing VLAN members never reach stpd and no port can
+         * participate in STP.  Queue the current configuration and realized
+         * VLAN membership before entering the select loop. */
+        Table stp_global_snapshot(&conf_db, CFG_STP_GLOBAL_TABLE_NAME);
+        Table stp_port_snapshot(&conf_db, CFG_STP_PORT_TABLE_NAME);
+        Table stp_vlan_snapshot(&conf_db, CFG_STP_VLAN_TABLE_NAME);
+        Table stp_vlan_port_snapshot(&conf_db, CFG_STP_VLAN_PORT_TABLE_NAME);
+        Table lag_member_snapshot(&conf_db, CFG_LAG_MEMBER_TABLE_NAME);
+        Table mst_global_snapshot(&conf_db, "STP_MST");
+        Table mst_instance_snapshot(&conf_db, "STP_MST_INST");
+        Table mst_port_snapshot(&conf_db, "STP_MST_PORT");
+        Table state_vlan_member_snapshot(&state_db, STATE_VLAN_MEMBER_TABLE_NAME);
+
+        stpmgr.addExistingData(&stp_global_snapshot);
+        stpmgr.addExistingData(&stp_port_snapshot);
+        stpmgr.addExistingData(&stp_vlan_snapshot);
+        stpmgr.addExistingData(&stp_vlan_port_snapshot);
+        stpmgr.addExistingData(&lag_member_snapshot);
+        stpmgr.addExistingData(&mst_global_snapshot);
+        stpmgr.addExistingData(&mst_instance_snapshot);
+        stpmgr.addExistingData(&mst_port_snapshot);
+        stpmgr.addExistingData(&state_vlan_member_snapshot);
+
         // Open a Unix Domain Socket with STPd for communication
         stpmgr.ipcInitStpd();
         stpmgr.isPortInitDone(&app_db);
@@ -86,6 +112,13 @@ int main(int argc, char **argv)
             throw runtime_error("couldn't find MAC address of the device from config DB");
         }
         stpmgr.macAddress = MacAddress(it->second);
+
+        /* Snapshot rows are queued directly in each consumer's sync map and
+         * therefore do not make SubscriberStateTable selectable.  Drain them
+         * once here, after IPC and bridge identity are ready, rather than
+         * waiting for a select timeout that continuous Redis activity can
+         * postpone indefinitely. */
+        stpmgr.doTask();
 
         vector<Orch *> cfgOrchList = {&stpmgr};
 
