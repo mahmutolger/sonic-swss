@@ -29,7 +29,7 @@ int main(int argc, char **argv)
     SWSS_LOG_ENTER();
 
     SWSS_LOG_NOTICE("--- Starting vlanmgrd ---");
-
+    SWSS_LOG_NOTICE("========== MAHMUT FIRST VLANMGR BUILD ==========");
     try
     {
         vector<string> cfg_vlan_tables = {
